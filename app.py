@@ -527,8 +527,16 @@ h1, h2, h3 {{ color: {INK}; letter-spacing: -0.02em; }}
 section[data-testid="stSidebar"] {{ background: #FFFFFF; border-right: 1px solid #EEEEEE; }}
 section[data-testid="stSidebar"] div[role="radiogroup"] label {{ padding: 6px 0; }}
 section[data-testid="stSidebar"] div[role="radiogroup"] label p {{ font-size: 1.05rem; letter-spacing: 0.04em; }}
-section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) p {{ font-weight: 800; color: {ACCENT}; }}
-section[data-testid="stSidebar"] div[role="radiogroup"] label > div:first-child {{ display: none; }}
+/* 라디오 동그라미 숨기기 (Streamlit 버전별 구조를 모두 대응) */
+section[data-testid="stSidebar"] label[data-testid="stRadioOption"] > div > div:not([data-testid]) {{ display: none !important; }}
+section[data-testid="stSidebar"] label[data-baseweb="radio"] > div:first-child {{ display: none !important; }}
+section[data-testid="stSidebar"] div[role="radiogroup"] label {{ cursor: pointer; }}
+section[data-testid="stSidebar"] div[role="radiogroup"] label:hover p {{ color: {ACCENT}; }}
+/* 선택된 메뉴 : 레드 + 굵게 + 앞에 짧은 선 */
+section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) p,
+section[data-testid="stSidebar"] label[data-selected="true"] p {{ font-weight: 800; color: {ACCENT}; }}
+section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) p::before,
+section[data-testid="stSidebar"] label[data-selected="true"] p::before {{ content: "— "; }}
 .logo {{ font-family: 'Playfair Display', serif !important; font-size: 1.9rem; font-weight: 700; line-height: 1.0; letter-spacing: 0.02em; }}
 .logo span {{ color: {ACCENT}; }}
 .logo-sub {{ font-size: 0.72rem; letter-spacing: 0.25em; color: #777; margin: 6px 0 22px; }}
@@ -700,8 +708,9 @@ def page_home(df):
     steps = [("01", "DATA", "데이터를 확인하거나 새 CSV를 올려요"),
              ("02", "INSIGHT", "계절·고객·상품·마케팅 분석을 봐요"),
              ("03", "PERSONA", "4가지 고객 유형을 이해해요"),
-             ("04", "SIMULATOR", "시즌과 타깃을 골라 전략을 받아요")]
-    for col, (n, t, d) in zip(st.columns(4), steps):
+             ("04", "SIMULATOR", "시즌과 타깃을 골라 전략을 받아요"),
+             ("05", "COMPARE", "두 전략을 나란히 비교해요")]
+    for col, (n, t, d) in zip(st.columns(5), steps):
         col.markdown(f'<div class="step"><b>{n}</b><br><span style="font-weight:800;letter-spacing:.08em">{t}</span>'
                      f'<br><span style="color:#555;font-size:.88rem">{d}</span></div>', unsafe_allow_html=True)
     st.write("")
@@ -1009,6 +1018,30 @@ def lookbook_html(season, items, palette, keywords, icon, who, pattern=True):
     </div>"""
 
 
+def fit_explainer(season=None):
+    """추천 점수 계산식과 계절 적합도 점수표(가정값)를 투명하게 보여준다"""
+    st.markdown(
+        "**추천 점수 = 0.85 × [ w × 데이터 수요 + (1 − w) × 계절 적합도 ] + 0.15 × 만족도**  (모두 0~1로 맞춘 뒤 100점 환산)\n\n"
+        "- **데이터 수요** : 타깃 고객의 상품 구매 비중 ÷ 전체 고객의 구매 비중 (1보다 크면 타깃이 특히 좋아하는 상품)\n"
+        "- **계절 적합도** : 아래 표의 점수. 이 데이터는 합성 데이터라 계절과 상품의 관계가 약해서 (예: 겨울 판매 1위가 선글라스) "
+        "패션 MD의 상식을 **가정값**으로 넣었어요. 실제 브랜드라면 과거 시즌별 판매 데이터로 바꿔 쓸 수 있어요.\n"
+        "- **만족도** : 상품 평균 평점\n"
+        "- **w** : 시뮬레이터의 '추천 기준' 슬라이더 (데이터 중심 0.9 ~ 계절감 중심 0.1)")
+    fit = pd.DataFrame(SEASON_FIT, index=SEASONS).T
+    fit.index = [f"{ITEMS[i][1]} {ITEMS[i][0]}" for i in fit.index]
+    long = fit.reset_index(names="상품").melt(id_vars="상품", var_name="시즌", value_name="적합도")
+    order = list(fit.sort_values(season or "Spring", ascending=False).index)
+    st.altair_chart(heatmap(long, "시즌", "상품", "적합도", "계절 적합도 점수표 (0 ~ 1, 가정값)", fmt=".1f",
+                            height=620, x_sort=SEASONS, y_sort=order), width="stretch")
+    st.dataframe(pd.DataFrame([
+        ("🧥 아우터 · 니트", "코트, 재킷, 스웨터, 후디", "보온이 필요한 가을·겨울에 높고 여름에 낮음"),
+        ("🧤 방한 소품", "장갑, 스카프, 부츠, 양말", "추위를 막는 아이템이라 겨울 1.0"),
+        ("☀️ 여름 아이템", "반바지, 샌들, 티셔츠, 선글라스, 원피스", "통기성·자외선 차단 아이템이라 여름 1.0"),
+        ("🍃 간절기 아이템", "셔츠, 블라우스, 청바지, 팬츠, 스커트", "얇게 겹쳐 입는 봄·가을에 0.9"),
+        ("👜 사계절 아이템", "백팩, 핸드백, 벨트, 주얼리, 구두, 스니커즈, 모자", "계절 영향이 적어 0.7~0.9로 고르게"),
+    ], columns=["그룹", "상품", "점수를 준 근거"]), width="stretch", hide_index=True)
+
+
 # ---------------------------------------------------------------------
 #  11. 04 SIMULATOR 페이지 (핵심 기능)
 # ---------------------------------------------------------------------
@@ -1130,6 +1163,8 @@ def render_playbook(df, season, ages, gender, persona, goal, qty, lineup, w_data
             tbl = tbl.rename(columns={"lift": "구매배수", "demand": "데이터수요", "fit": "계절적합도",
                                       "rating": "만족도", "score": "추천점수", "category": "카테고리", "avg_price": "평균가격"})
             st.dataframe(tbl.round(2), width="stretch")
+        with st.expander("🧭 추천 점수는 이렇게 계산해요 (계절 적합도 근거표)"):
+            fit_explainer(season)
         worst = scores[scores["fit"] <= 0.3].index.tolist()
         if worst:
             note(f"🚫 <b>이번 시즌 비추천</b> : {', '.join(ITEMS[w][1] + ' ' + ITEMS[w][0] for w in worst)} — "
@@ -1247,7 +1282,135 @@ def render_playbook(df, season, ages, gender, persona, goal, qty, lineup, w_data
 
 
 # ---------------------------------------------------------------------
-#  12. 메인 : 비밀번호 → 왼쪽 메뉴 → 페이지 표시
+#  12. 05 COMPARE 페이지 (두 전략을 나란히 비교)
+# ---------------------------------------------------------------------
+def strategy_summary(df, season, ages, gender, persona):
+    """한 가지 조건(시즌 + 타깃)의 핵심 지표와 추천 결과를 계산한다"""
+    t = select_target(df, season, ages, gender, persona)
+    if len(t) == 0:
+        return None
+    sc = score_items(df, t, season, 0.5)
+    return {
+        "target": t, "scores": sc, "palette": [k for k, _ in top_label(t["Color"], 5)],
+        "지표": {"타깃 고객 수": len(t), "객단가($)": t["Purchase Amount (USD)"].mean(),
+               "연간 구매 횟수": t["Purchases per Year"].mean(), "연간 예상 구매액($)": t["Annual Spend"].mean(),
+               "할인 이용률(%)": (t["Discount Applied"] == "Yes").mean() * 100,
+               "구독률(%)": (t["Subscription Status"] == "Yes").mean() * 100, "평균 평점": t["Review Rating"].mean()},
+        "pay": top_label(t["Payment Method"])[0][0], "ship": top_label(t["Shipping Type"])[0][0],
+    }
+
+
+def compare_inputs(col, key, d_season, d_ages):
+    """비교할 전략 하나의 입력 위젯 묶음"""
+    with col:
+        season = st.selectbox("시즌", SEASONS, index=SEASONS.index(d_season), key=f"{key}_s",
+                              format_func=lambda s: f"{SEASON_EMOJI[s]} {s.upper()} · {SEASON_KO[s]}")
+        ages = st.multiselect("연령대", AGE_GROUPS, default=d_ages, key=f"{key}_a", placeholder="전체 연령",
+                              format_func=lambda a: f"{AGE_KO[a]} ({a})")
+        c1, c2 = st.columns(2)
+        gender = c1.selectbox("성별", ["전체", "Male", "Female"], key=f"{key}_g",
+                              format_func=lambda g: {"전체": "전체", "Male": "남성", "Female": "여성"}[g])
+        persona = c2.selectbox("페르소나", ["전체"] + list(PERSONAS), key=f"{key}_p",
+                               format_func=lambda k: "전체" if k == "전체" else f'{PERSONAS[k]["emoji"]} {PERSONAS[k]["name"]}')
+    return season, ages, gender, persona
+
+
+def page_compare(df):
+    header("05 · COMPARE", "전략 <span>A / B</span> 비교",
+           "두 가지 시즌 · 타깃 조합을 나란히 놓고 고객 가치, 추천 상품, 마케팅 포인트가 어떻게 다른지 비교해요. "
+           "한정된 예산과 생산량을 <b>어느 전략에 더 쓸지</b> 정할 때 사용해요.")
+    ca, cb = st.columns(2, gap="large")
+    ca.markdown(f'<div class="sec"><small style="color:{ACCENT}">STRATEGY A</small>전략 A</div>', unsafe_allow_html=True)
+    cb.markdown('<div class="sec"><small style="color:#111">STRATEGY B</small>전략 B</div>', unsafe_allow_html=True)
+    pa = compare_inputs(ca, "A", "Summer", ["18-29"])
+    pb = compare_inputs(cb, "B", "Winter", ["50-59"])
+    A, B = strategy_summary(df, *pa), strategy_summary(df, *pb)
+    if A is None or B is None:
+        st.error("😢 조건에 맞는 고객이 없는 전략이 있어요. 조건을 넓혀 주세요.")
+        return
+
+    # --- 각 전략의 추천 상품 미니 룩북 ---
+    for col, R, p, tag in ((ca, A, pa, "A"), (cb, B, pb, "B")):
+        with col:
+            cards = "".join(
+                f'<div class="lb-item">{garment_img(it, COLOR_HEX.get(R["palette"][i % len(R["palette"])], "#BBB"), p[0], True, 104)}'
+                f'<div class="lb-name" style="font-size:.85rem">{COLOR_KO.get(R["palette"][i % len(R["palette"])], "")} {ITEMS[it][0]}</div></div>'
+                for i, it in enumerate(R["scores"].head(4).index))
+            st.markdown(f'<div class="lb" style="background:{SEASON_BG[p[0]]}"><div class="lb-grid" '
+                        f'style="grid-template-columns:repeat(4,1fr)">{cards}</div></div>', unsafe_allow_html=True)
+            st.markdown(f'<span class="tag {"red" if tag == "A" else ""}">고객 {R["지표"]["타깃 고객 수"]:,}명</span>'
+                        f'<span class="tag">💳 {R["pay"]}</span><span class="tag">🚚 {R["ship"]}</span>', unsafe_allow_html=True)
+            if R["지표"]["타깃 고객 수"] < 30:
+                st.warning("표본이 30명 미만이라 결과가 흔들릴 수 있어요.")
+
+    # --- KPI 비교표 ---
+    section("KPI", "핵심 지표 비교")
+    ka, kb = A["지표"], B["지표"]
+    rows = []
+    for k in ka:
+        diff = kb[k] - ka[k]
+        rows.append({"지표": k, "전략 A": round(ka[k], 1), "전략 B": round(kb[k], 1),
+                     "차이 (B − A)": f"{diff:+,.1f}", "더 높은 쪽": "A" if ka[k] > kb[k] else ("B" if kb[k] > ka[k] else "-")})
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+    # 전체 평균 = 100 기준 지수 차트
+    overall = {"객단가($)": df["Purchase Amount (USD)"].mean(), "연간 구매 횟수": df["Purchases per Year"].mean(),
+               "연간 예상 구매액($)": df["Annual Spend"].mean(), "할인 이용률(%)": (df["Discount Applied"] == "Yes").mean() * 100,
+               "구독률(%)": (df["Subscription Status"] == "Yes").mean() * 100, "평균 평점": df["Review Rating"].mean()}
+    idx = pd.DataFrame([{"지표": k, "전략": n, "지수": R["지표"][k] / v * 100}
+                        for k, v in overall.items() for n, R in (("A", A), ("B", B))])
+    bars = alt.Chart(idx).mark_bar().encode(
+        x=alt.X("전략:N", title=None, axis=alt.Axis(labels=False, ticks=False)),
+        y=alt.Y("지수:Q", title="전체 평균 = 100"),
+        color=alt.Color("전략:N", scale=alt.Scale(domain=["A", "B"], range=[ACCENT, INK]), legend=alt.Legend(orient="top")),
+        column=alt.Column("지표:N", title=None, header=alt.Header(labelOrient="bottom", labelFontSize=11)),
+        tooltip=["지표", "전략", alt.Tooltip("지수", format=".0f")]).properties(width=110, height=230)
+    st.altair_chart(bars.configure_view(strokeWidth=0).configure_axis(grid=False), width="content")
+
+    # --- 상품 추천 점수 비교 (덤벨 차트) ---
+    section("PRODUCT", "상품 추천 점수 비교")
+    top = list(dict.fromkeys(list(A["scores"].head(6).index) + list(B["scores"].head(6).index)))
+    dd = pd.DataFrame({"상품": [f"{ITEMS[i][1]} {ITEMS[i][0]}" for i in top],
+                       "A": A["scores"].loc[top, "score"].values, "B": B["scores"].loc[top, "score"].values})
+    long = dd.melt(id_vars="상품", var_name="전략", value_name="점수")
+    y = alt.Y("상품:N", sort=alt.EncodingSortField("점수", op="max", order="descending"), title=None)
+    rule = alt.Chart(dd).mark_rule(color="#CCCCCC", strokeWidth=3).encode(y=y, x="A:Q", x2="B:Q")
+    pts = alt.Chart(long).mark_circle(size=160, opacity=1).encode(
+        y=y, x=alt.X("점수:Q", title="추천 점수", scale=alt.Scale(zero=False)),
+        color=alt.Color("전략:N", scale=alt.Scale(domain=["A", "B"], range=[ACCENT, INK]), legend=alt.Legend(orient="top")),
+        tooltip=["상품", "전략", alt.Tooltip("점수", format=".0f")])
+    st.altair_chart(style((rule + pts).properties(height=32 * len(top) + 40)), width="stretch")
+
+    # --- 자동 비교 요약 + 예산 배분 제안 ---
+    section("SUMMARY", "비교 요약 & 예산 배분 제안")
+    tips = []
+    d_aov = kb["객단가($)"] - ka["객단가($)"]
+    if abs(d_aov) >= 1.5:
+        hi_, lo_ = ("B", "A") if d_aov > 0 else ("A", "B")
+        tips.append(f"💳 전략 {hi_}의 객단가가 ${abs(d_aov):.1f} 더 높아요 → {hi_}는 <b>프리미엄 라인</b>, {lo_}는 <b>묶음 판매로 객단가 올리기</b>")
+    d_disc = kb["할인 이용률(%)"] - ka["할인 이용률(%)"]
+    if abs(d_disc) >= 5:
+        hi_ = "B" if d_disc > 0 else "A"
+        tips.append(f"🏷️ 전략 {hi_}의 할인 이용률이 {abs(d_disc):.0f}%p 높아요 → 할인 쿠폰 예산은 <b>{hi_}</b>에 집중")
+    d_freq = kb["연간 구매 횟수"] - ka["연간 구매 횟수"]
+    if abs(d_freq) >= 1:
+        hi_ = "B" if d_freq > 0 else "A"
+        tips.append(f"🔁 전략 {hi_} 고객이 1년에 {abs(d_freq):.1f}회 더 사요 → {hi_}에는 <b>신상품 알림 주기</b>를 더 짧게")
+    common = [ITEMS[i][0] for i in A["scores"].head(5).index if i in set(B["scores"].head(5).index)]
+    if common:
+        tips.append(f"🤝 두 전략 공통 추천 상품 : <b>{', '.join(common)}</b> → 시즌 공통 기본 라인업으로 묶어서 대량 생산하면 원가 절감")
+    else:
+        tips.append("🔀 두 전략의 TOP 5 상품이 겹치지 않아요 → 전략별로 <b>별도 캡슐 컬렉션</b>을 기획하는 게 좋아요")
+    va = ka["타깃 고객 수"] * ka["연간 예상 구매액($)"]
+    vb = kb["타깃 고객 수"] * kb["연간 예상 구매액($)"]
+    share_a = va / (va + vb) * 100
+    tips.append(f"💰 <b>마케팅 예산 배분 제안 : A {share_a:.0f}% · B {100 - share_a:.0f}%</b> "
+                f"(고객 수 × 연간 예상 구매액 = 기대 고객 가치 비율)")
+    note("<br>".join(tips))
+
+
+# ---------------------------------------------------------------------
+#  13. 메인 : 비밀번호 → 왼쪽 메뉴 → 페이지 표시
 # ---------------------------------------------------------------------
 def main():
     st.set_page_config(page_title="Seasonal Marketing Strategy System", page_icon="🛍️", layout="wide")
@@ -1260,7 +1423,7 @@ def main():
     with st.sidebar:
         st.markdown('<div class="logo">SEASONAL<br><span>MARKETING</span><br>STRATEGY<br>SYSTEM</div>'
                     '<div class="logo-sub">SPA BRAND SIMULATOR</div>', unsafe_allow_html=True)
-        page = st.radio("메뉴", ["HOME", "01  DATA", "02  INSIGHT", "03  PERSONA", "04  SIMULATOR"],
+        page = st.radio("메뉴", ["HOME", "01  DATA", "02  INSIGHT", "03  PERSONA", "04  SIMULATOR", "05  COMPARE"],
                         label_visibility="collapsed")
         st.markdown('<div class="side-note">📊 Kaggle Customer Shopping Trends<br>3,900명 · 17개 변수<br><br>'
                     'AI Business Challenge 2027</div>', unsafe_allow_html=True)
@@ -1281,8 +1444,10 @@ def main():
         page_insight(df)
     elif page.endswith("PERSONA"):
         page_persona(df)
-    else:
+    elif page.endswith("SIMULATOR"):
         page_simulator(df)
+    else:
+        page_compare(df)
 
 
 if __name__ == "__main__":
