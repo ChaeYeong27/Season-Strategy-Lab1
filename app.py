@@ -221,16 +221,22 @@ def garment_svg(item, color_hex, season="Spring", pattern=True, size=180):
 
     def cloth(d):
         """옷감 부분 : 그라데이션 + 시즌 패턴 + 외곽선"""
-        s = f'<path d="{d}" fill="url(#gr)"/>'
+        # 같은 색의 굵은 둥근 테두리를 함께 그려서 모서리를 둥글고 통통하게 만든다
+        s = f'<path d="{d}" fill="url(#gr)" stroke="url(#gr)" stroke-width="10" stroke-linejoin="round"/>'
         if use_pat:
             s += f'<path d="{d}" fill="url(#pt)"/>'
-        return s + f'<path d="{d}" fill="none" stroke="{line}" stroke-width="2.4" stroke-linejoin="round"/>'
+        # 옷감 전체에 '퍼프(볼록) 조명 효과'를 걸어서 말랑한 3D 느낌을 낸다
+        return f'<g filter="url(#puff)">{s}</g>'
 
     def part(d, fill, stroke=None, w=2.2):
-        return f'<path d="{d}" fill="{fill}" stroke="{stroke or line}" stroke-width="{w}" stroke-linejoin="round" stroke-linecap="round"/>'
+        if fill == "none":       # 선(스티치 · 끈 등)은 그대로 그린다
+            return f'<path d="{d}" fill="none" stroke="{stroke or line}" stroke-width="{w}" stroke-linejoin="round" stroke-linecap="round"/>'
+        # 면(칼라 · 주머니 · 신발 등)은 볼록 효과를 넣고 외곽선은 은은하게
+        return (f'<path d="{d}" fill="{fill}" stroke="{fill}" stroke-width="6" stroke-linejoin="round" filter="url(#puff)"/>'
+                f'<path d="{d}" fill="none" stroke="{stroke or line}" stroke-width="1.2" stroke-linejoin="round" opacity=".25"/>')
 
     def dot(x, y, r=4.2, fill=None):
-        return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill or hi}" stroke="{line}" stroke-width="1.4"/>'
+        return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill or hi}" stroke="{line}" stroke-width="1" filter="url(#bead)"/>'
 
     LONG = "M72 36 L128 36 L158 52 L172 140 Q163 147 152 143 L140 88 L140 168 Q100 176 60 168 L60 88 L48 143 Q37 147 28 140 L42 52 Z"
     g = ""
@@ -281,13 +287,13 @@ def garment_svg(item, color_hex, season="Spring", pattern=True, size=180):
         g += part("M68 46 L132 46 L132 62 L68 62 Z", lo) + dot(100, 54, 4, acc)
         g += "".join(part(f"M{x1} 66 L{x2} 168", "none", line, 1.4) for x1, x2 in ((85, 66), (100, 100), (115, 134)))
     elif item in ("Pants", "Jeans"):
-        g = cloth("M66 40 L134 40 L144 184 L108 184 L100 84 L92 184 L56 184 Z")
+        g = cloth("M64 40 L136 40 L148 184 L114 184 L100 92 L86 184 L52 184 Z")
         g += part("M66 32 L134 32 L134 44 L66 44 Z", lo) + dot(100, 38, 3, acc)
         g += part("M100 44 L100 84", "none", line, 1.6)
         if item == "Jeans":
             g += part("M70 50 Q80 64 92 52", "none", acc, 1.6) + part("M130 50 Q120 64 108 52", "none", acc, 1.6)
             g += part("M64 60 L60 178", "none", acc, 1.4) + part("M136 60 L140 178", "none", acc, 1.4)
-        g += part("M56 176 L92 176", "none", lo, 3) + part("M108 176 L144 176", "none", lo, 3)
+        g += part("M53 176 L87 176", "none", lo, 3) + part("M113 176 L147 176", "none", lo, 3)
     elif item == "Shorts":
         g = cloth("M60 62 L140 62 L156 140 L112 146 L100 102 L88 146 L44 140 Z")
         g += part("M60 52 L140 52 L140 64 L60 64 Z", lo) + part("M100 64 L100 100", "none", line, 1.6)
@@ -371,7 +377,24 @@ def garment_svg(item, color_hex, season="Spring", pattern=True, size=180):
            f'<stop offset="0" stop-color="{hi}"/><stop offset=".55" stop-color="{c}"/><stop offset="1" stop-color="{lo}"/>'
            f'</linearGradient>{_pattern(season, c)}'
            f'<filter id="sh" x="-20%" y="-20%" width="140%" height="140%">'
-           f'<feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#000" flood-opacity=".18"/></filter></defs>'
+           f'<feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#000" flood-opacity=".16"/></filter>'
+           # puff : 모양의 가장자리를 흐리게 만든 뒤 조명을 비춰 쿠션처럼 볼록하게 보이게 하는 필터
+           f'<filter id="puff" x="-10%" y="-10%" width="120%" height="120%">'
+           f'<feGaussianBlur in="SourceAlpha" stdDeviation="9" result="b"/>'
+           f'<feDiffuseLighting in="b" surfaceScale="11" diffuseConstant="1" result="d">'
+           f'<feDistantLight azimuth="235" elevation="52"/></feDiffuseLighting>'
+           f'<feComposite in="SourceGraphic" in2="d" operator="arithmetic" k1="0.78" k2="0.34" k3="0" k4="0" result="lit"/>'
+           f'<feSpecularLighting in="b" surfaceScale="11" specularConstant="0.35" specularExponent="9" lighting-color="#FFFFFF" result="s">'
+           f'<feDistantLight azimuth="235" elevation="48"/></feSpecularLighting>'
+           f'<feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>'
+           f'<feComposite in="lit" in2="s2" operator="arithmetic" k1="0" k2="1" k3="0.45" k4="0" result="o"/>'
+           f'<feComposite in="o" in2="SourceAlpha" operator="in"/></filter>'
+           # bead : 단추 · 장식용 작은 볼록 효과
+           f'<filter id="bead"><feGaussianBlur in="SourceAlpha" stdDeviation="1.5" result="b"/>'
+           f'<feSpecularLighting in="b" surfaceScale="3" specularConstant="1" specularExponent="20" result="s">'
+           f'<feDistantLight azimuth="235" elevation="45"/></feSpecularLighting>'
+           f'<feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>'
+           f'<feComposite in="SourceGraphic" in2="s2" operator="arithmetic" k1="0" k2="1" k3="0.8" k4="0"/></filter></defs>'
            f'<g filter="url(#sh)">{g}</g></svg>')
     return svg
 
